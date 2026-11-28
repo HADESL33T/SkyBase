@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1.7
+# Compile frontend JS/CSS on the build host; preserve target-architecture
+# Caddy and Node runtime dependencies from the pinned SkyBase images.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS base
+WORKDIR /app
+ENV PNPM_HOME=/pnpm PATH=/pnpm/bin:/pnpm:$PATH CI=true TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1
+RUN apk add --no-cache libc6-compat && corepack enable pnpm
+
+FROM base AS prune
+COPY . .
+RUN pnpm dlx turbo@2.10.11 prune web admin space --docker
+
+FROM base AS dependencies
+COPY .gitignore .gitignore
+COPY --from=prune /app/out/json/ .
+COPY --from=prune /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
+COPY --from=prune /app/out/full/ .
+COPY turbo.json turbo.json
+RUN --mount=type=cache,id=skybase-native-pnpm,target=/pnpm/store pnpm fetch --store-dir=/pnpm/store
+RUN --mount=type=cache,id=skybase-native-pnpm,target=/pnpm/store pnpm install --offline --frozen-lockfile --store-dir=/pnpm/store --prod=false
+ENV VITE_API_BASE_URL="" VITE_API_BASE_PATH=/api VITE_ADMIN_BASE_URL="" VITE_ADMIN_BASE_PATH=/god-mode VITE_LIVE_BASE_URL="" VITE_LIVE_BASE_PATH=/live VITE_SPACE_BASE_URL="" VITE_SPACE_BASE_PATH=/spaces VITE_WEB_BASE_URL="" VITE_WEB_BASE_PATH="" VITE_WEBSITE_URL=https://plane.so VITE_SUPPORT_EMAIL=support@plane.so NODE_OPTIONS=--max-old-space-size=4096
+
+FROM dependencies AS web-build
+RUN pnpm turbo run build --filter=web --concurrency=1
+
+FROM dependencies AS admin-build
+RUN pnpm turbo run build --filter=admin --concurrency=1
+
+FROM dependencies AS space-build
+RUN pnpm turbo run build --filter=space --concurrency=1
+
+FROM ghcr.io/hadesl33t/skybase-web@sha256:85c555c9245292646fd632957603a7acc7206e4fe0a861b161b4895d3d15fced AS web
+RUN rm -rf /usr/share/caddy/html && mkdir -p /usr/share/caddy/html
+COPY --from=web-build /app/apps/web/build/client /usr/share/caddy/html
+
+FROM ghcr.io/hadesl33t/skybase-admin@sha256:963036ddef76286be3bb2b473621398f29ef7864e4a8f5c6d2f792716656772c AS admin
+RUN rm -rf /usr/share/caddy/html/god-mode && mkdir -p /usr/share/caddy/html/god-mode
+COPY --from=admin-build /app/apps/admin/build/client /usr/share/caddy/html/god-mode
+
+FROM ghcr.io/hadesl33t/skybase-space@sha256:1e2f2ab7864678b14d1b2b8b4eab84108235d7c3da8a759fb45f12241a483359 AS space
+RUN rm -rf /app/apps/space/build
+COPY --from=space-build /app/apps/space/build /app/apps/space/build

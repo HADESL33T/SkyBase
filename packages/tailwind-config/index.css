@@ -146,25 +146,25 @@ body {
 }
 
 /* SKYBASE THEME START: Midnight Sky. Colors only. */
-html:not([data-theme]), html[data-theme="light"] {
+html:not([data-theme]):not([data-custom-theme="true"]), html[data-theme="light"]:not([data-custom-theme="true"]) {
   --neutral-white: #FFFFFF;
-  --neutral-100: #F3F6FB;
-  --neutral-200: #E8EEF6;
-  --neutral-300: #DBE4EF;
-  --neutral-400: #CAD6E4;
-  --neutral-500: #8495AA;
-  --neutral-600: #64748B;
-  --neutral-700: #43556D;
-  --neutral-800: #34465D;
-  --neutral-900: #26384E;
-  --neutral-1000: #1C2E45;
-  --neutral-1100: #14243A;
-  --neutral-1200: #0C192B;
+  --neutral-100: #FCFDFE;
+  --neutral-200: #F8FAFD;
+  --neutral-300: #F3F6FB;
+  --neutral-400: #E5EDF6;
+  --neutral-500: #CAD6E4;
+  --neutral-600: #71859B;
+  --neutral-700: #64748B;
+  --neutral-800: #53657C;
+  --neutral-900: #43556D;
+  --neutral-1000: #34465D;
+  --neutral-1100: #26384E;
+  --neutral-1200: #14243A;
   --neutral-black: #081220;
-  --brand-100: #E6F3FC;
-  --brand-200: #D3EBFA;
-  --brand-300: #B9DFF5;
-  --brand-400: #8AC6EB;
+  --brand-100: #F3F9FE;
+  --brand-200: #EAF4FC;
+  --brand-300: #DCEFFA;
+  --brand-400: #CDE6F7;
   --brand-500: #4C9BD4;
   --brand-600: #1764A3;
   --brand-700: #15568D;
@@ -175,27 +175,28 @@ html:not([data-theme]), html[data-theme="light"] {
   --brand-1200: #071E36;
   --brand-default: #1764A3;
   --txt-on-color: #FFFFFF;
+  --txt-icon-on-color: #FFFFFF;
 }
 
-html[data-theme="dark"] {
-  --neutral-white: #0D1523;
-  --neutral-100: #162235;
-  --neutral-200: #1D2C40;
-  --neutral-300: #26374C;
-  --neutral-400: #34475F;
-  --neutral-500: #536983;
-  --neutral-600: #8094AC;
-  --neutral-700: #A3B4C9;
-  --neutral-800: #B9C9DB;
-  --neutral-900: #D0DDEB;
-  --neutral-1000: #E0E9F4;
-  --neutral-1100: #E6EEF8;
-  --neutral-1200: #F2F6FC;
-  --neutral-black: #FFFFFF;
+html[data-theme="dark"]:not([data-custom-theme="true"]) {
+  --neutral-white: #FFFFFF;
+  --neutral-100: #111C2D;
+  --neutral-200: #162235;
+  --neutral-300: #1D2C40;
+  --neutral-400: #2B3C51;
+  --neutral-500: #435A73;
+  --neutral-600: #657C96;
+  --neutral-700: #8298B0;
+  --neutral-800: #A3B4C9;
+  --neutral-900: #B9C9DB;
+  --neutral-1000: #D0DDEB;
+  --neutral-1100: #E0E9F4;
+  --neutral-1200: #E6EEF8;
+  --neutral-black: #0D1523;
   --brand-100: #102C43;
   --brand-200: #153B56;
-  --brand-300: #1C4C6C;
-  --brand-400: #265E80;
+  --brand-300: #193D56;
+  --brand-400: #1E4560;
   --brand-500: #397FA9;
   --brand-600: #79C9F4;
   --brand-700: #93D5F7;
@@ -206,6 +207,7 @@ html[data-theme="dark"] {
   --brand-1200: #EEFAFF;
   --brand-default: #79C9F4;
   --txt-on-color: #0D1523;
+  --txt-icon-on-color: #0D1523;
 }
 
 /* SKYBASE THEME END */
