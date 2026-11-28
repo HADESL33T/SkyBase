@@ -103,8 +103,24 @@ const validateAndDetectFileType = async (file: File): Promise<string> => {
     console.warn("Error detecting file type from signature:", _error);
   }
 
-  // fallback for unknown files
-  return "";
+  // Text/code formats have no reliable magic bytes (upstream #10415).
+  // Keep signature detection first; the API still enforces its MIME allowlist.
+  const extension = file.name.split(".").pop()?.toLowerCase() || "";
+  const textTypes: Record<string, string> = {
+    txt: "text/plain",
+    log: "text/plain",
+    md: "text/markdown",
+    csv: "text/csv",
+    json: "application/json",
+    css: "text/css",
+    js: "text/javascript",
+    xml: "text/xml",
+    sql: "application/x-sql",
+  };
+  if (Object.prototype.hasOwnProperty.call(textTypes, extension)) {
+    return textTypes[extension];
+  }
+  return file.type || "";
 };
 
 /**
