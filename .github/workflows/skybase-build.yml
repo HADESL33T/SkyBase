@@ -1,0 +1,259 @@
+name: SkyBase branding and UI build
+
+on:
+  push:
+    branches: [skybase-branding]
+    paths: ['.github/workflows/skybase-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: skybase-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref_name == 'skybase-branding'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.patch.outputs.sha }}
+      owner: ${{ steps.patch.outputs.owner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - name: Apply scoped branding and theme
+        id: patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, re
+
+          assert json.loads(Path('package.json').read_text())['version'] == '1.5.1', 'Review patch against the new upstream version before running.'
+          def edit(path, fn):
+              p = Path(path)
+              old = p.read_text()
+              new = fn(old)
+              if new != old:
+                  p.write_text(new)
+                  print('Changed:', path)
+          def substitutions(path, pairs):
+              def apply(s):
+                  for old, new in pairs:
+                      if old not in s and new not in s:
+                          raise ValueError(f'Expected source changed: {path}: {old}')
+                      s = s.replace(old, new)
+                  return s
+              edit(path, apply)
+
+          # Names in metadata, manifest and local authentication copy only.
+          # Keep external URLs, legal notices and upstream product attributions intact.
+          for app in ('web', 'admin', 'space'):
+              pairs = [('Plane | Simple, extensible', 'SkyBase | Simple, extensible')] if app != 'space' else [('Plane Publish | Make your Plane boards', 'SkyBase Publish | Make your SkyBase boards'), ('Plane Publish is a customer feedback management tool built on top of plane.so', 'SkyBase Publish is a customer feedback management tool based on Plane')]
+              if app == 'web':
+                  pairs += [('content="Plane"', 'content="SkyBase"'), ('Plane - Modern project management', 'SkyBase - Modern project management')]
+              substitutions(f'apps/{app}/app/root.tsx', pairs)
+          substitutions('packages/constants/src/metadata.ts', [
+              ('Plane | Simple, extensible', 'SkyBase | Simple, extensible'),
+              ('Plane Publish | Make your Plane boards', 'SkyBase Publish | Make your SkyBase boards'),
+              ('Plane Publish is a customer feedback management tool built on top of plane.so', 'SkyBase Publish is a customer feedback management tool based on Plane'),
+          ])
+          substitutions('apps/web/components/account/auth-forms/auth-header.tsx', [('Welcome back to Plane.', 'Welcome back to SkyBase.'), ('Create your Plane account.', 'Create your SkyBase account.')])
+          substitutions('apps/space/components/account/auth-forms/auth-header.tsx', [('work with Plane work items', 'work with SkyBase work items'), ('Use plane to add your valuable inputs', 'Use SkyBase to add your valuable inputs')])
+          substitutions('apps/admin/components/instance/setup-form.tsx', [('Setup your Plane Instance', 'Setup your SkyBase Instance'), ('manage this Plane instance', 'manage this SkyBase instance')])
+
+          manifest_paths = {
+              'apps/web/manifest.json': 'SkyBase',
+              'apps/web/public/manifest.json': 'SkyBase',
+              'apps/web/public/site.webmanifest.json': 'SkyBase',
+              'apps/web/public/favicon/site.webmanifest': 'SkyBase',
+              'apps/admin/public/site.webmanifest.json': 'SkyBase God Mode',
+              'apps/space/public/site.webmanifest.json': 'SkyBase Space',
+              'apps/space/app/assets/favicon/site.webmanifest': 'SkyBase Space',
+          }
+          for path, name in manifest_paths.items():
+              def manifest(s):
+                  data = json.loads(s)
+                  data['name'] = data['short_name'] = name
+                  if 'description' in data:
+                      data['description'] = data['description'].replace('Plane', 'SkyBase')
+                  data['theme_color'] = '#F3F6FB'
+                  data['background_color'] = '#F3F6FB'
+                  return json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+              edit(path, manifest)
+
+          # Replace the lettering, not the existing geometric mark, component
+          # identifiers, dimensions, viewBox or caller layout.
+          def wordmark(s):
+              if '>SkyBase</text>' in s:
+                  return s
+              marker = '        <path\n          d="M44.3223 2.9264'
+              start = s.index('        <path\n')
+              end = s.index(marker, start)
+              return s[:start] + ('        <text x="106" y="48" fontFamily="Inter, Arial, sans-serif" fontSize="38" fontWeight="600" textLength="145" lengthAdjust="spacingAndGlyphs" fill={color}>SkyBase</text>\n') + s[end:]
+          edit('packages/blocks/src/icons/brand/plane-lockup.tsx', wordmark)
+
+          # Only human-visible translation values. Do not touch translation keys,
+          # vendor products, attribution, legal content, URLs or integrations.
+          exclusions = re.compile(r'plane\.so|https?://|@plane/|makeplane|powered by|copyright|trademark|©|Plane (?:Software|Cloud|AI|Pro|Enterprise|Commercial|Pages)|(?:terms|privacy|license|telemetry)', re.I)
+          local_namespaces = {'auth', 'common', 'home', 'navigation', 'tour', 'workspace', 'workspace-settings', 'empty-state'}
+          for p in sorted(Path('packages/i18n/src/locales').glob('*/*.json')):
+              if p.stem not in local_namespaces:
+                  continue
+              def local_copy(s):
+                  def change(m):
+                      val = json.loads(m.group(2))
+                      if exclusions.search(val):
+                          return m.group(0)
+                      updated = re.sub(r'\bPlane\b', 'SkyBase', val)
+                      return m.group(1) + json.dumps(updated, ensure_ascii=False) if updated != val else m.group(0)
+                  result = re.sub(r'^(\s*"(?:[^"\\]|\\.)*"\s*:\s*)("(?:[^"\\]|\\.)*")', change, s, flags=re.M)
+                  assert json.loads(result).keys() == json.loads(s).keys()
+                  return result
+              edit(str(p), local_copy)
+
+          # Existing Propel tokens are the single source of truth; override the
+          # normal light/dark base ramps rather than editing individual components.
+          # Contrast and user-customized themes retain upstream behavior.
+          ramps = {
+              'light': {
+                  'neutral': ['#FFFFFF','#F3F6FB','#E8EEF6','#DBE4EF','#CAD6E4','#8495AA','#64748B','#43556D','#34465D','#26384E','#1C2E45','#14243A','#0C192B','#081220'],
+                  'brand': ['#E6F3FC','#D3EBFA','#B9DFF5','#8AC6EB','#4C9BD4','#1764A3','#15568D','#114779','#103B66','#0C3156','#092744','#071E36'],
+                  'default': '#1764A3', 'on': '#FFFFFF',
+              },
+              'dark': {
+                  'neutral': ['#0D1523','#162235','#1D2C40','#26374C','#34475F','#536983','#8094AC','#A3B4C9','#B9C9DB','#D0DDEB','#E0E9F4','#E6EEF8','#F2F6FC','#FFFFFF'],
+                  'brand': ['#102C43','#153B56','#1C4C6C','#265E80','#397FA9','#79C9F4','#93D5F7','#A9E0FA','#BDE8FC','#D0F0FF','#E0F5FF','#EEFAFF'],
+                  'default': '#79C9F4', 'on': '#0D1523',
+              },
+          }
+          stops = list(map(str, range(100, 1300, 100)))
+          css = ['/* SKYBASE THEME START: Midnight Sky. Colors only. */']
+          for mode, palette in ramps.items():
+              selector = 'html:not([data-theme]), html[data-theme="light"]' if mode == 'light' else 'html[data-theme="dark"]'
+              css.append(selector + ' {')
+              for k, v in zip(['white', *stops, 'black'], palette['neutral'], strict=True):
+                  css.append(f'  --neutral-{k}: {v};')
+              for k, v in zip(stops, palette['brand'], strict=True):
+                  css.append(f'  --brand-{k}: {v};')
+              css += [f'  --brand-default: {palette["default"]};', f'  --txt-on-color: {palette["on"]};', '}', '']
+          css.append('/* SKYBASE THEME END */')
+          block = '\n'.join(css) + '\n'
+          def theme(s):
+              s = re.sub(r'\n?/\* SKYBASE THEME START:.*?/\* SKYBASE THEME END \*/\n?', '', s, flags=re.S)
+              return s.rstrip() + '\n\n' + block
+          edit('packages/tailwind-config/index.css', theme)
+
+          def luminance(h):
+              vals = [int(h[i:i+2], 16)/255 for i in (1,3,5)]
+              linear = [v/12.92 if v <= 0.04045 else ((v+0.055)/1.055)**2.4 for v in vals]
+              return sum(a*b for a,b in zip(linear, (0.2126,0.7152,0.0722)))
+          def contrast(a,b):
+              x,y = sorted((luminance(a),luminance(b)))
+              return (y+0.05)/(x+0.05)
+          # Explicit palette-pair check. This is not a full rendered WCAG audit.
+          for mode, p in ramps.items():
+              n = p['neutral']
+              pairs = [('body',n[11],n[0]), ('secondary',n[7],n[1]), ('primary action',p['on'],p['default']), ('focus/accent',p['default'],n[0]), ('accent on surface',p['default'],n[1])]
+              for label, a,b in pairs:
+                  ratio = contrast(a,b)
+                  assert ratio >= 4.5, (mode,label,ratio)
+                  print(f'{mode:5} {label:18} {ratio:.2f}:1')
+          print('Scoped branding and palette checks passed.')
+          PY
+          git diff --check
+          git diff --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add apps/web apps/admin apps/space packages/constants/src/metadata.ts packages/blocks/src/icons/brand/plane-lockup.tsx packages/tailwind-config/index.css packages/i18n/src/locales
+          if ! git diff --cached --quiet; then
+            git commit -m 'feat: SkyBase display branding and Midnight Sky color theme'
+            git push origin HEAD:refs/heads/skybase-branding
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: web
+            dockerfile: apps/web/Dockerfile.web
+            route: /
+          - service: admin
+            dockerfile: apps/admin/Dockerfile.admin
+            route: /god-mode/
+          - service: space
+            dockerfile: apps/space/Dockerfile.space
+            route: /spaces/
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build AMD64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ghcr.io/${{ needs.prepare.outputs.owner }}/skybase-${{ matrix.service }}:${{ needs.prepare.outputs.sha }}
+          cache-from: type=gha,scope=skybase-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=skybase-${{ matrix.service }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
+      - name: HTTP smoke test
+        shell: bash
+        env:
+          IMAGE: ghcr.io/${{ needs.prepare.outputs.owner }}/skybase-${{ matrix.service }}:${{ needs.prepare.outputs.sha }}
+          ROUTE: ${{ matrix.route }}
+        run: |
+          set -euo pipefail
+          docker run -d --name skybase-smoke -p 127.0.0.1:18795:3000 "$IMAGE"
+          trap 'docker logs --tail 100 skybase-smoke || true; docker rm -f skybase-smoke >/dev/null || true' EXIT
+          curl --retry 30 --retry-delay 2 --retry-connrefused --fail --silent --show-error --location "http://127.0.0.1:18795${ROUTE}" -o /tmp/skybase-smoke.html
+          test -s /tmp/skybase-smoke.html
+      - name: Publish tested image
+        shell: bash
+        env:
+          IMAGE: ghcr.io/${{ needs.prepare.outputs.owner }}/skybase-${{ matrix.service }}:${{ needs.prepare.outputs.sha }}
+        run: docker push "$IMAGE"
+
+  summary:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report pinned images (no deployment)
+        shell: bash
+        env:
+          OWNER: ${{ needs.prepare.outputs.owner }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          {
+            echo '## SkyBase images built and HTTP smoke-tested'
+            echo 'No deployment was performed. Use these three images together, after verifying the existing backend is Plane v1.5.1.'
+            echo '```yaml'
+            echo 'services:'
+            for service in web admin space; do
+              printf '  %s:\n    image: ghcr.io/%s/skybase-%s:%s\n' "$service" "$OWNER" "$service" "$SHA"
+            done
+            echo '```'
+            echo 'Palette checks are not full rendered accessibility tests. Test login, dashboard, Kanban, modals, dark/high contrast/custom themes and invitations on an isolated instance before switching production images.'
+          } >> "$GITHUB_STEP_SUMMARY"
