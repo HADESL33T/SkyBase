@@ -219,17 +219,49 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
-      - name: HTTP smoke test
+            - name: HTTP smoke test
         shell: bash
         env:
           IMAGE: ghcr.io/${{ needs.prepare.outputs.owner }}/skybase-${{ matrix.service }}:${{ needs.prepare.outputs.sha }}
           ROUTE: ${{ matrix.route }}
         run: |
           set -euo pipefail
-          docker run -d --name skybase-smoke -p 127.0.0.1:18795:3000 "$IMAGE"
+
+          docker run -d \
+            --name skybase-smoke \
+            -p 127.0.0.1:18795:3000 \
+            "$IMAGE"
+
           trap 'docker logs --tail 100 skybase-smoke || true; docker rm -f skybase-smoke >/dev/null || true' EXIT
-          curl --retry 30 --retry-delay 2 --retry-connrefused --fail --silent --show-error --location "http://127.0.0.1:18795${ROUTE}" -o /tmp/skybase-smoke.html
-          test -s /tmp/skybase-smoke.html
+
+          for attempt in $(seq 1 45); do
+            if [ "$(docker inspect -f '{{.State.Running}}' skybase-smoke)" != true ]; then
+              echo "::error::Container exited before becoming ready"
+              exit 1
+            fi
+
+            if curl \
+              --connect-timeout 3 \
+              --max-time 10 \
+              --max-redirs 5 \
+              --fail \
+              --silent \
+              --show-error \
+              --location \
+              "http://127.0.0.1:18795${ROUTE}" \
+              -o /tmp/skybase-smoke.html \
+              && test -s /tmp/skybase-smoke.html; then
+
+              echo "HTTP smoke test passed on attempt $attempt"
+              exit 0
+            fi
+
+            echo "Waiting for HTTP readiness ($attempt/45)"
+            sleep 2
+          done
+
+          echo "::error::HTTP endpoint did not become ready"
+          exit 1
       - name: Publish tested image
         shell: bash
         env:
