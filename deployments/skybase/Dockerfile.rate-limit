@@ -1,0 +1,4 @@
+FROM skybase-web:1.5.1-local-r3 AS web
+COPY apps/web/caddy/Caddyfile /etc/caddy/Caddyfile
+FROM skybase-admin:1.5.1-local-r3 AS admin
+COPY apps/admin/caddy/Caddyfile /etc/caddy/Caddyfile

@@ -32,10 +32,12 @@ RUN pnpm turbo run build --filter=space --concurrency=1
 FROM ghcr.io/hadesl33t/skybase-web@sha256:85c555c9245292646fd632957603a7acc7206e4fe0a861b161b4895d3d15fced AS web
 RUN rm -rf /usr/share/caddy/html && mkdir -p /usr/share/caddy/html
 COPY --from=web-build /app/apps/web/build/client /usr/share/caddy/html
+COPY apps/web/caddy/Caddyfile /etc/caddy/Caddyfile
 
 FROM ghcr.io/hadesl33t/skybase-admin@sha256:963036ddef76286be3bb2b473621398f29ef7864e4a8f5c6d2f792716656772c AS admin
 RUN rm -rf /usr/share/caddy/html/god-mode && mkdir -p /usr/share/caddy/html/god-mode
 COPY --from=admin-build /app/apps/admin/build/client /usr/share/caddy/html/god-mode
+COPY apps/admin/caddy/Caddyfile /etc/caddy/Caddyfile
 
 FROM ghcr.io/hadesl33t/skybase-space@sha256:1e2f2ab7864678b14d1b2b8b4eab84108235d7c3da8a759fb45f12241a483359 AS space
 RUN rm -rf /app/apps/space/build
